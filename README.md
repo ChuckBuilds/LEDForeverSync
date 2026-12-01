@@ -30,8 +30,21 @@ only reveals them at a mailbox; the new-mail flag is tracked everywhere).
 name, surname, faction, race, class, ruleset, level, XP and XP to level,
 rested XP and resting state, logout time, gold, guild, zone, honor, PvP rank
 and progress, honorable kills, weekly rank points, reputations and the
-watched faction, professions, lowest durability, free bag slots, item level,
-and mail (count, unread, soonest expiry).
+watched faction, professions, lowest durability and the four most worn items
+(slot, name, quality, durability and the game's icon number, which lets the
+display show the item's official icon), free bag slots, item level, and mail
+(count, unread, soonest expiry).
+
+## Privacy and security
+
+WoW addons can't use the network or touch files, so this addon's only output
+is its own SavedVariables file, written by the game. Nothing in it is
+secret: it's what the panel shows. It goes no further than your own display,
+carried by the app on your home network (see
+[the app's notes](app/README.md#privacy-and-security)). Every game call is
+wrapped so a missing API can't cause errors. `lua tests/smoke.lua` runs the
+addon outside the game against stand-in game functions and checks what it
+saves.
 
 ## Releasing
 

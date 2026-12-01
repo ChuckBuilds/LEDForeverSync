@@ -1,6 +1,6 @@
 [package]
 name = "ledforeversync"
-version = "0.1.2"
+version = "0.1.3"
 description = "Sends your WoW: Forever characters to an LEDMatrix display"
 authors = ["ChuckBuilds"]
 license = "GPL-3.0-or-later"

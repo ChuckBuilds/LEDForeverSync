@@ -27,6 +27,7 @@ type AppState = Arc<Shared>;
 /// The tray menu line that shows how syncing is going.
 struct TrayLine(Mutex<Option<MenuItem<Wry>>>);
 
+/// Everything the settings window shows, sent after every command.
 #[derive(Serialize)]
 struct View {
     version: String,
@@ -39,6 +40,7 @@ struct View {
     status: Status,
 }
 
+/// Build the window's [`View`] from the current settings and status.
 fn view(app: &AppHandle, shared: &Shared) -> View {
     let s: Settings = shared.settings.lock().unwrap().clone();
     let has_addon_data = s.wow_path.as_deref().map(|p| wow::has_addon_data(&PathBuf::from(p))).unwrap_or(false);
@@ -54,6 +56,7 @@ fn view(app: &AppHandle, shared: &Shared) -> View {
     }
 }
 
+/// Put a one-line summary of `status` on the tray menu.
 pub(crate) fn tray_status(app: &AppHandle, status: &Status) {
     let text = match status.state.as_str() {
         "ok" => match status.last_sync {
@@ -71,6 +74,7 @@ pub(crate) fn tray_status(app: &AppHandle, status: &Status) {
     }
 }
 
+/// Show and focus the settings window (it hides to the tray when closed).
 fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -122,16 +126,19 @@ fn with_try_exec(text: &str) -> Option<String> {
 // commands for the settings window
 // ----------------------------------------------------------------------
 
+/// The window's initial state.
 #[tauri::command]
 fn get_state(app: AppHandle, shared: State<'_, AppState>) -> View {
     view(&app, &shared)
 }
 
+/// WoW: Forever installs found on this computer.
 #[tauri::command(async)]
 fn find_wow() -> Vec<String> {
     wow::find().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
+/// Accept a folder the user picked if it is (or contains) a WoW: Forever install, and save it.
 fn use_wow_path(app: &AppHandle, shared: &Shared, path: PathBuf) -> Result<View, String> {
     let forever = wow::normalize(&path)
         .ok_or("That folder doesn't look like WoW: Forever. Pick the _forever_ folder inside World of Warcraft.")?;
@@ -141,11 +148,13 @@ fn use_wow_path(app: &AppHandle, shared: &Shared, path: PathBuf) -> Result<View,
     Ok(view(app, shared))
 }
 
+/// Use a typed or detected WoW folder.
 #[tauri::command(async)]
 fn set_wow(app: AppHandle, shared: State<'_, AppState>, path: String) -> Result<View, String> {
     use_wow_path(&app, &shared, PathBuf::from(path))
 }
 
+/// Ask for the WoW folder with the system's folder picker. None if cancelled.
 #[tauri::command(async)]
 fn pick_wow(app: AppHandle, shared: State<'_, AppState>) -> Result<Option<View>, String> {
     let Some(picked) = app.dialog().file().set_title("Choose your World of Warcraft folder").blocking_pick_folder()
@@ -156,6 +165,7 @@ fn pick_wow(app: AppHandle, shared: State<'_, AppState>) -> Result<Option<View>,
     use_wow_path(&app, &shared, path).map(Some)
 }
 
+/// Displays on the network (mDNS, about 3 seconds), keeping only ones that answer as WoW: Forever.
 #[tauri::command(async)]
 fn find_displays() -> Vec<pi::Found> {
     pi::discover(Duration::from_secs(3))
@@ -164,16 +174,19 @@ fn find_displays() -> Vec<pi::Found> {
         .collect()
 }
 
+/// Check a typed address answers as a WoW: Forever display.
 #[tauri::command(async)]
 fn check_display(host: String) -> Result<pi::Hello, String> {
     pi::hello(&host).map_err(|e| e.to_string())
 }
 
+/// Ask the display to put its pairing code on the panel (for about two minutes).
 #[tauri::command(async)]
 fn show_code(host: String) -> Result<u64, String> {
     pi::show_code(host.trim()).map_err(|e| e.to_string())
 }
 
+/// Pair with the code from the panel, save the token, turn on start-at-login and send straight away.
 #[tauri::command(async)]
 fn pair(app: AppHandle, shared: State<'_, AppState>, host: String, code: String) -> Result<View, String> {
     let host = host.trim().to_string();
@@ -187,6 +200,7 @@ fn pair(app: AppHandle, shared: State<'_, AppState>, host: String, code: String)
         let mut s = shared.settings.lock().unwrap();
         s.pi_host = Some(host);
         s.pi_name = Some(hello.host);
+        s.pi_id = hello.id;
         s.token = Some(token);
     }
     shared.save()?;
@@ -208,6 +222,7 @@ fn sync_now(app: AppHandle, shared: State<'_, AppState>) -> View {
     view(&app, &shared)
 }
 
+/// Disconnect: tell the display to forget this PC (if it's reachable) and clear the pairing.
 #[tauri::command(async)]
 fn unpair(app: AppHandle, shared: State<'_, AppState>) -> Result<View, String> {
     let (host, token) = {
@@ -222,12 +237,14 @@ fn unpair(app: AppHandle, shared: State<'_, AppState>) -> Result<View, String> {
         s.token = None;
         s.pi_host = None;
         s.pi_name = None;
+        s.pi_id = None;
     }
     shared.save()?;
     shared.set_status(&app, "setup", "Not paired with a display yet".into(), None);
     Ok(view(&app, &shared))
 }
 
+/// The "Start when I log in" switch.
 #[tauri::command]
 fn set_autostart(app: AppHandle, shared: State<'_, AppState>, on: bool) -> Result<View, String> {
     let launcher = app.autolaunch();
@@ -239,6 +256,7 @@ fn set_autostart(app: AppHandle, shared: State<'_, AppState>, on: bool) -> Resul
 // startup
 // ----------------------------------------------------------------------
 
+/// The tray icon and its menu: a status line, Sync now, Open, Quit.
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Starting...", false, None::<&str>)?;
     let sync_now = MenuItem::with_id(app, "sync", "Sync now", true, None::<&str>)?;
@@ -263,6 +281,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Start the app: one instance only, tray, settings, background worker, and the window
+/// unless it was started at login (`--minimized`) and is already set up.
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))

@@ -16,6 +16,7 @@ pub struct SavedFile {
     pub mtime: f64,
 }
 
+/// The user's home folder.
 fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
@@ -105,6 +106,8 @@ pub fn find() -> Vec<PathBuf> {
     found
 }
 
+/// The two files we read, in every account folder: `WTF/Account/<account>/SavedVariables/<file>`.
+/// Nothing else in the WoW folder is ever opened.
 fn saved_paths(forever: &Path) -> Vec<(PathBuf, &'static str)> {
     let mut out = Vec::new();
     if let Ok(accounts) = fs::read_dir(forever.join("WTF").join("Account")) {
@@ -123,10 +126,12 @@ fn saved_paths(forever: &Path) -> Vec<(PathBuf, &'static str)> {
     out
 }
 
+/// The addon has saved data at least once (someone logged out or typed /reload with it installed).
 pub fn has_addon_data(forever: &Path) -> bool {
     saved_paths(forever).iter().any(|(_, n)| *n == ADDON_FILE)
 }
 
+/// A file's modification time in Unix seconds (0 if unknown).
 fn mtime(p: &Path) -> f64 {
     fs::metadata(p)
         .and_then(|m| m.modified())
@@ -148,6 +153,7 @@ pub fn fingerprint(forever: &Path) -> Vec<(PathBuf, u64, f64)> {
         .collect()
 }
 
+/// Read the files to send. Files over [`MAX_FILE`] are skipped (the display would refuse them).
 pub fn read(forever: &Path) -> Vec<SavedFile> {
     let mut out = Vec::new();
     for (p, name) in saved_paths(forever) {

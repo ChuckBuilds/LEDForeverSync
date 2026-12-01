@@ -5,6 +5,7 @@ ignore:
   - CHANGELOG.md
   - .github
   - app
+  - tests
   - .gitignore
 
 manual-changelog:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Saves the four most worn items with their icon numbers, so the display
+  shows their official icons without Battle.net keys.
+- Name diagnostics for `/lfs debug` are kept in memory only, never saved.
+
 ## v0.1.0
 
 - First release: saves level, XP, rested XP and resting state, gold, mail

@@ -1,18 +1,25 @@
 -- LED Forever Sync
 -- Saves each character's progress into SavedVariables so the LEDMatrix
 -- "WoW: Forever Characters" plugin can show it on an LED matrix. The game
--- writes SavedVariables on logout and /reload; the desktop sync agent
--- (wowf_sync.py, shipped with the plugin) picks the file up from there.
+-- writes SavedVariables on logout and /reload; the LEDForeverSync desktop app
+-- (app/ in this repo) picks the file up from there and sends it to the display.
 --
--- Nothing here touches the network or changes the UI. Every game API call is
--- wrapped in pcall: WoW: Forever's client (interface 16001) mixes Classic and
--- modern APIs, so whichever of a pair exists is used and a missing one is
--- simply skipped.
+-- For reviewers: WoW addons cannot open network connections or touch files;
+-- the only output of this addon is the LEDForeverSyncDB table, which the game
+-- itself saves to WTF/Account/<account>/SavedVariables/LEDForeverSync.lua.
+-- What is saved is listed in the README ("Saved per character"). The addon
+-- adds no UI beyond the /lfs command.
+--
+-- Every game API call is wrapped in pcall (see try): WoW: Forever's client
+-- (interface 16001) mixes Classic and modern APIs, so whichever of a pair
+-- exists is used and a missing one is simply skipped, never an error.
 
-local ADDON_NAME = ...
-local VERSION = 1
+local VERSION = 1  -- format of LEDForeverSyncDB; bump if a field changes meaning
 
 LEDForeverSyncDB = LEDForeverSyncDB or {}
+LEDForeverSyncDB.debug = nil  -- older builds saved name diagnostics here; no longer kept
+
+-- Call fn safely: its results, or nil if fn doesn't exist or raised an error.
 
 local function try(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -21,25 +28,32 @@ local function try(fn, ...)
     return nil
 end
 
+-- tbl[name] if tbl is a table, else nil (API results are sometimes nil).
 local function field(tbl, name)
     if type(tbl) == "table" then return tbl[name] end
     return nil
 end
 
+-- Seconds since 1970, from the server clock when available.
 local function now()
     return try(GetServerTime) or time()
 end
 
+-- Race file names that differ from the plugin's race keys.
 local RACE_FILES = { Scourge = "undead", NightElf = "nightelf", BloodElf = "bloodelf" }
 
+-- v if it's a positive number, else nil (the game reports 0 for "not loaded yet").
 local function positive(v)
     if type(v) == "number" and v > 0 then return v end
     return nil
 end
 
+-- What each name API returned on the last lookup, for "/lfs debug". Kept in
+-- memory only: it is never saved.
+local nameCandidates = {}
+
 -- WoW: Forever's UnitName returns only the first name; try the other name
--- APIs for one that carries the surname, and remember what each returned
--- (shown by "/lfs debug") so the right one can be confirmed.
+-- APIs for one that carries the surname ("Thrak Ironhide").
 local function fullName()
     local candidates = {}
     local function add(label, v)
@@ -61,16 +75,19 @@ local function fullName()
     }) do
         local v = add(pair[1], try(pair[2]))
         -- a name with a space that starts with the first name (UnitPVPName may carry a title)
-        if not best and type(v) == "string" and first and v:find("^" .. first .. " %S") then best = v end
+        if not best and type(v) == "string" and first
+                and v:find("^" .. first:gsub("%p", "%%%0") .. " %S") then  -- first name, escaped for the pattern
+            best = v
+        end
         if not best and pair[1] == "GetPlayerSurname" and type(v) == "string" and v ~= "" and first then
             best = first .. " " .. v
         end
     end
-    LEDForeverSyncDB.debug = LEDForeverSyncDB.debug or {}
-    LEDForeverSyncDB.debug.names = candidates
+    nameCandidates = candidates
     return best or first
 end
 
+-- "Thrak Ironhide" -> "Thrak", "Ironhide".
 local function splitName(full)
     if not full then return "", "" end
     local first, rest = full:match("^(%S+)%s+(.+)$")
@@ -82,8 +99,10 @@ end
 -- the record for the current character
 -- ---------------------------------------------------------------------
 
+-- The inbox is only readable at a mailbox: remember what it showed this session.
 local mailCache = { count = nil, expires_at = nil, checked_at = nil }
 
+-- Count the mail and find when the first item expires (called when the inbox updates).
 local function scanMail()
     local count = try(GetInboxNumItems)
     if not count then return end
@@ -98,6 +117,7 @@ local function scanMail()
     mailCache.checked_at = t
 end
 
+-- Current honor points, from whichever API this client has.
 local function honor()
     local info = try(C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo, 1792)
     if field(info, "quantity") then return info.quantity end
@@ -106,6 +126,7 @@ local function honor()
     return try(UnitHonor, "player")
 end
 
+-- PvP rank number (0-14) and progress toward the next rank (0-1).
 local function pvpRank()
     local id = try(UnitPVPRank, "player")
     if not id or id == 0 then return 0, nil end
@@ -113,6 +134,7 @@ local function pvpRank()
     return number or math.max(0, id - 4), try(GetPVPRankProgress)
 end
 
+-- Every faction with a standing (name, tier 0-7, progress in the tier) and the watched one.
 local function reputations()
     local reps, watched = {}, nil
     local n = try(C_Reputation and C_Reputation.GetNumFactions) or try(GetNumFactions) or 0
@@ -140,6 +162,7 @@ local function reputations()
     return reps, watched
 end
 
+-- Professions with skill and cap, from the modern API or the Classic skill list.
 local function professions()
     local out = {}
     local a, b, c, d, e = try(GetProfessions)
@@ -200,6 +223,7 @@ local function durability()
     return lowest and math.floor(lowest * 100 + 0.5) or nil, (#worn > 0) and worn or nil
 end
 
+-- Free and total bag slots.
 local function bags()
     local free, total = 0, 0
     for bag = 0, 4 do
@@ -211,6 +235,8 @@ local function bags()
     return free, total
 end
 
+-- Save the current character's record into LEDForeverSyncDB.characters["Name Surname"].
+-- On logout only the logout time and rested state are updated (other APIs read 0 then).
 local function snapshot(loggingOut)
     local full = fullName()
     if not full or full == UNKNOWNOBJECT then return end
@@ -325,13 +351,14 @@ frame:SetScript("OnEvent", function(_, event)
     end
 end)
 
+-- /lfs: save now and print what was saved; "/lfs debug" also lists the name APIs.
 SLASH_LEDFOREVERSYNC1 = "/lfs"
 SLASH_LEDFOREVERSYNC2 = "/ledforever"
 SlashCmdList.LEDFOREVERSYNC = function(msg)
     pcall(snapshot, false)
     if msg and msg:lower():find("debug") then
-        local names = LEDForeverSyncDB.debug and LEDForeverSyncDB.debug.names or {}
-        print("|cffffc828LED Forever Sync|r name APIs: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+        print("|cffffc828LED Forever Sync|r name APIs: "
+            .. (#nameCandidates > 0 and table.concat(nameCandidates, ", ") or "none"))
     end
     local full = fullName() or "?"
     local rec = LEDForeverSyncDB.characters and LEDForeverSyncDB.characters[full]

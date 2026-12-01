@@ -1,3 +1,9 @@
+// The settings window. Two views: setup (WoW folder -> display -> code) and,
+// once paired, the status view. All work happens in the Rust side through
+// `invoke` (see src-tauri/src/lib.rs); this file only shows state.
+//
+// Safety: text that comes from the network (display names, character names,
+// error messages) is always set with textContent, never as HTML.
 "use strict";
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -6,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let chosenHost = null;
 
+/** "5 min ago" for a Unix time in seconds. */
 function ago(secs) {
   if (!secs) return "";
   const d = Math.max(0, Math.floor(Date.now() / 1000) - secs);
@@ -15,6 +22,7 @@ function ago(secs) {
   return `${Math.round(d / 86400)} days ago`;
 }
 
+/** A message at the bottom of the window for six seconds (instead of alert()). */
 function toast(msg) {
   const el = $("toast");
   el.textContent = msg; el.hidden = false;
@@ -26,6 +34,7 @@ const STATUS_TEXT = {
   waiting: "Waiting for WoW data", setup: "Not set up",
 };
 
+/** Redraw the window from `state` (the View the Rust side returns). */
 function render() {
   if (!state) return;
   $("version").textContent = `Version ${state.version}`;
@@ -47,6 +56,7 @@ function render() {
   $("autostart").checked = state.autostart;
 }
 
+/** The setup view: which steps are done, which are still locked. */
 function renderSetup() {
   const wowOk = !!state.wow_path;
   $("wow-path").textContent = wowOk ? state.wow_path : "Couldn't find WoW: Forever on this computer.";
@@ -60,6 +70,7 @@ function renderSetup() {
   $("step-display").classList.toggle("done", !!currentHost());
 }
 
+/** The display to pair with: a typed address wins over one picked from the list. */
 function currentHost() {
   const typed = $("manual-host").value.trim();
   return typed || chosenHost;
@@ -88,6 +99,7 @@ async function showCode(manual) {
   }
 }
 
+/** Look for displays on the network and list them; a single one is picked automatically. */
 async function search() {
   const box = $("displays");
   box.replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "Searching your network…" }));
@@ -120,6 +132,7 @@ async function search() {
   renderSetup();
 }
 
+/** Pair with the typed code; on success the window switches to the status view. */
 async function pair() {
   const err = $("pair-error");
   err.hidden = true;
@@ -137,6 +150,7 @@ async function pair() {
   }
 }
 
+/** Choose the WoW folder with the system folder picker. */
 async function pickWow() {
   try {
     const v = await invoke("pick_wow");

@@ -24,41 +24,60 @@ const RELOCATE_EVERY: Duration = Duration::from_secs(2 * 60);
 
 static LAST_LOOK: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// What the app remembers between runs (`settings.json` in the app's config folder).
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Settings {
+    /// The display's address as `host:port`.
     pub pi_host: Option<String>,
+    /// The display's hostname, used to find it again if its address changes.
     pub pi_name: Option<String>,
+    /// The display's random install id (see `pi::Hello::id`); None for displays paired
+    /// with an older plugin, which are then matched by name only.
+    #[serde(default)]
+    pub pi_id: Option<String>,
+    /// The device token from pairing. Treated like a password: the file is owner-only.
     pub token: Option<String>,
+    /// The `_forever_` folder.
     pub wow_path: Option<String>,
 }
 
 impl Settings {
+    /// Paired with a display (an address and a token).
     pub fn paired(&self) -> bool {
         self.pi_host.is_some() && self.token.is_some()
     }
 }
 
+/// How syncing is going, shown in the window and the tray.
 #[derive(Serialize, Clone, Default)]
 pub struct Status {
     /// "setup", "waiting", "ok", "error" or "unpaired".
     pub state: String,
+    /// Details for the window, e.g. the error or the characters sent.
     pub message: String,
+    /// When the last successful send happened (Unix seconds).
     pub last_sync: Option<u64>,
+    /// The characters the display read from the last send.
     pub characters: Vec<String>,
 }
 
+/// State shared by the window's commands and the background worker.
 pub struct Shared {
     pub settings: Mutex<Settings>,
     pub status: Mutex<Status>,
+    /// Where `settings` is saved.
     path: PathBuf,
+    /// Set and signalled by [`Shared::poke`] to wake the worker early.
     wake: (Mutex<bool>, Condvar),
 }
 
+/// The current time in Unix seconds.
 pub fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 impl Shared {
+    /// Load the settings from `path` (defaults if missing or unreadable).
     pub fn load(path: PathBuf) -> Arc<Shared> {
         let settings: Settings =
             fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -84,6 +103,7 @@ impl Shared {
         cvar.notify_all();
     }
 
+    /// Sleep up to `d`, or until poked. True if poked.
     fn wait(&self, d: Duration) -> bool {
         let (lock, cvar) = &self.wake;
         let guard = lock.lock().unwrap();
@@ -91,6 +111,8 @@ impl Shared {
         std::mem::replace(&mut *guard, false)
     }
 
+    /// Update the status, tell the window (a "status" event) and update the tray line.
+    /// `synced` is the character list after a successful send.
     pub fn set_status(&self, app: &AppHandle, state: &str, message: String, synced: Option<Vec<String>>) {
         let snapshot = {
             let mut st = self.status.lock().unwrap();
@@ -107,6 +129,7 @@ impl Shared {
     }
 }
 
+/// Write a file only its owner can read (it holds the device token).
 #[cfg(unix)]
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
@@ -115,14 +138,18 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     f.write_all(data)
 }
 
+/// Write a file under the user's profile (already private to them on Windows).
 #[cfg(not(unix))]
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     fs::write(path, data) // %APPDATA% is already per-user
 }
 
 /// The display went quiet: if its address changed (the router gave the Pi a new
-/// one), find it again by the name it reported when pairing. Returns the new address.
-fn relocate(host: &str, name: Option<&str>) -> Option<String> {
+/// one), find it again by the name it reported when pairing. If its install id
+/// is known, a candidate must also report that same id, so another display with
+/// the same hostname (LEDMatrix's default is `ledpi`) is never picked by mistake.
+/// Returns the new address.
+fn relocate(host: &str, name: Option<&str>, id: Option<&str>) -> Option<String> {
     let name = name?;
     {
         let mut last = LAST_LOOK.lock().unwrap();
@@ -134,7 +161,11 @@ fn relocate(host: &str, name: Option<&str>) -> Option<String> {
     pi::discover(Duration::from_secs(3))
         .into_iter()
         .filter(|f| f.name.eq_ignore_ascii_case(name) && f.host != host)
-        .find(|f| pi::hello(&f.host).map(|h| h.host.eq_ignore_ascii_case(name)).unwrap_or(false))
+        .find(|f| {
+            pi::hello(&f.host)
+                .map(|h| h.host.eq_ignore_ascii_case(name) && (id.is_none() || h.id.as_deref() == id))
+                .unwrap_or(false)
+        })
         .map(|f| f.host)
 }
 
@@ -161,7 +192,7 @@ fn send(app: &AppHandle, shared: &Shared) -> bool {
     }
     let mut result = pi::sync(&host, &token, &files);
     if matches!(result, Err(pi::PiError::Offline(_))) {
-        if let Some(moved) = relocate(&host, settings.pi_name.as_deref()) {
+        if let Some(moved) = relocate(&host, settings.pi_name.as_deref(), settings.pi_id.as_deref()) {
             result = pi::sync(&moved, &token, &files);
             if result.is_ok() {
                 shared.settings.lock().unwrap().pi_host = Some(moved);
@@ -232,8 +263,8 @@ mod tests {
     #[ignore]
     fn relocate_finds_a_display_that_moved() {
         let name = std::env::var("LFS_PI_NAME").unwrap_or_else(|_| "ledpi".into());
-        let found = super::relocate("192.0.2.1:5771", Some(&name)).expect("display not found");
+        let found = super::relocate("192.0.2.1:5771", Some(&name), None).expect("display not found");
         assert!(crate::pi::hello(&found).is_ok());
-        assert!(super::relocate("192.0.2.1:5771", Some(&name)).is_none(), "second look within 2 min is skipped");
+        assert!(super::relocate("192.0.2.1:5771", Some(&name), None).is_none(), "second look within 2 min is skipped");
     }
 }

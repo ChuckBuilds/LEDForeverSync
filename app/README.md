@@ -7,14 +7,14 @@ six-digit code.
 
 ## Set up
 
-1. On the display's web page, open the **WoW: Forever** plugin settings and
-   set **Companion addon → Transport** to **LEDForeverSync app**. The panel
-   shows a pairing code.
+1. Install the **WoW: Forever Characters** plugin on your LEDMatrix display.
+   Out of the box it waits for this app and shows a six-digit pairing code.
 2. Install the app from the
    [Releases page](https://github.com/ChuckBuilds/LEDForeverSync/releases)
    (Windows `.msi`, macOS `.dmg`, Linux `.deb` / `.rpm` / `.AppImage`).
 3. Open it. It finds your WoW: Forever folder and the display by itself.
-   Type the code from the panel and click **Connect**.
+   Type the code from the panel and click **Connect**. (If the panel has moved
+   on, **Show code on the panel** brings the code back for two minutes.)
 
 That's it. It starts with your computer and lives in the tray; closing the
 window keeps it running. **Quit** in the tray menu stops it.
@@ -46,6 +46,32 @@ The builds aren't code-signed yet, so the first launch asks for a click:
   turn off **Start at login** first if you'd rather it went too.
 - If your router gives the display a new address, the app finds it again on
   its own (by the name it had when you paired).
+
+## Privacy and security
+
+For anyone reviewing the app before installing it:
+
+- **Files read:** only `LEDForeverSync.lua` and `TradeSkillMaster.lua` in
+  `WTF/Account/*/SavedVariables/` (see `src-tauri/src/wow.rs`). Nothing else
+  on the computer is opened, and nothing is ever written to the WoW folder.
+- **Network:** only the display you paired with, on your home network, plus
+  mDNS to find it (`src-tauri/src/pi.rs`). There's no telemetry, no update
+  check and no other server. The window's content security policy only
+  allows the app's own files.
+- **Pairing:** the six-digit code works only while it's on the panel, and
+  wrong guesses lock pairing for longer and longer. The display keeps only a
+  hash of the token it hands out; the app keeps the token in its settings
+  file, readable only by you.
+- **What a paired PC can do:** send character data for the panel to show.
+  That's all: it can't run anything on the display or read anything back.
+- **Plain HTTP:** the display has no certificate a home network could
+  check, so traffic isn't encrypted. Someone who can watch your home
+  network's traffic could see your WoW character data and the device token
+  (which only lets them send character data to that display). No passwords
+  or Battle.net credentials are ever involved.
+- **Window permissions:** the window can only call the app's own commands
+  (`src-tauri/capabilities/default.json`), and every bit of text from the
+  network is inserted as plain text, never as HTML (`ui/app.js`).
 
 ## Build it yourself
 

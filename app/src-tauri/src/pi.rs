@@ -1,5 +1,16 @@
 //! Talking to the WoW: Forever plugin's receiver on the Pi (plain HTTP on the
 //! home network, port 5771 by default, API under `/wowf/v1`).
+//!
+//! Security notes for reviewers:
+//! - Plain HTTP, because the Pi has no certificate a home network could
+//!   verify. Someone able to watch home-network traffic could read what's
+//!   sent: WoW character data and the device token, which only lets its
+//!   holder send character data to that display. No passwords or Battle.net
+//!   credentials ever pass through here.
+//! - Replies are capped at [`MAX_REPLY`] bytes, so a misbehaving device on the
+//!   network can't make the app use unbounded memory.
+//! - The display is recognised by the random `id` it reported at pairing (see
+//!   [`Hello::id`]), not just by hostname, when the app looks for it again.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -13,9 +24,14 @@ use serde_json::{json, Value};
 
 use crate::wow::SavedFile;
 
+/// The plugin's default port (its "App port" setting).
 pub const DEFAULT_PORT: u16 = 5771;
+/// The mDNS service type the plugin advertises.
 const SERVICE: &str = "_wowforever._tcp.local.";
+/// Largest reply read from a display. Real replies are a few hundred bytes.
+const MAX_REPLY: u64 = 1024 * 1024;
 
+/// Why a request to the display failed, in words the window can show.
 #[derive(Debug)]
 pub enum PiError {
     /// The Pi no longer knows this PC (it was unpaired there).
@@ -27,6 +43,7 @@ pub enum PiError {
 }
 
 impl std::fmt::Display for PiError {
+    /// The message shown in the window and the tray.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PiError::Unpaired => write!(f, "This PC is no longer paired with the display"),
@@ -36,16 +53,26 @@ impl std::fmt::Display for PiError {
     }
 }
 
+/// A display found on the network by mDNS.
 #[derive(Serialize, Clone, Debug)]
 pub struct Found {
+    /// Its hostname, e.g. `ledpi`.
     pub name: String,
+    /// `address:port` to reach it.
     pub host: String,
 }
 
+/// The display's answer to `GET /hello`.
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Hello {
+    /// Always `"wow-forever"` for a real display.
     pub service: String,
+    /// The Pi's hostname.
     pub host: String,
+    /// A random id made once per plugin install (older plugin versions don't send it).
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Whether any PC is paired with it yet.
     pub paired: bool,
 }
 
@@ -62,6 +89,7 @@ pub fn url(host: &str, path: &str) -> String {
     format!("http://{h}/wowf/v1/{path}")
 }
 
+/// An HTTP client with short timeouts: displays are on the home network.
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(5))
@@ -69,6 +97,9 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+/// One request: GET without a body, else POST with the JSON body gzip-compressed.
+/// A 401 means the display no longer knows this PC; other errors carry the
+/// display's own message when it sent one.
 fn call(host: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Result<Value, PiError> {
     let target = url(host, path);
     let mut req = if body.is_some() { agent().post(&target) } else { agent().get(&target) };
@@ -86,11 +117,10 @@ fn call(host: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Re
         None => req.call(),
     };
     match result {
-        Ok(resp) => resp.into_json::<Value>().map_err(|e| PiError::Refused(e.to_string())),
+        Ok(resp) => read_json(resp).map_err(PiError::Refused),
         Err(ureq::Error::Status(401, _)) => Err(PiError::Unpaired),
         Err(ureq::Error::Status(code, resp)) => {
-            let msg = resp
-                .into_json::<Value>()
+            let msg = read_json(resp)
                 .ok()
                 .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
                 .unwrap_or_else(|| format!("error {code}"));
@@ -100,6 +130,18 @@ fn call(host: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Re
     }
 }
 
+/// Read a reply as JSON, refusing anything over [`MAX_REPLY`] bytes.
+fn read_json(resp: ureq::Response) -> Result<Value, String> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    resp.into_reader().take(MAX_REPLY + 1).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    if buf.len() as u64 > MAX_REPLY {
+        return Err("reply too large".into());
+    }
+    serde_json::from_slice(&buf).map_err(|e| e.to_string())
+}
+
+/// Ask who is listening at `host`; an error unless it's a WoW: Forever display.
 pub fn hello(host: &str) -> Result<Hello, PiError> {
     let v = call(host, "hello", None, None)?;
     let h: Hello = serde_json::from_value(v).map_err(|_| PiError::Refused("not a WoW: Forever display".into()))?;
@@ -135,6 +177,7 @@ pub fn show_code(host: &str) -> Result<u64, PiError> {
     Ok(v.get("seconds").and_then(|s| s.as_u64()).unwrap_or(0))
 }
 
+/// Tell the display to forget this PC (its token stops working).
 pub fn unpair(host: &str, token: &str) -> Result<(), PiError> {
     call(host, "unpair", Some(&json!({})), Some(token)).map(|_| ())
 }
@@ -167,7 +210,46 @@ pub fn discover(timeout: Duration) -> Vec<Found> {
 
 #[cfg(test)]
 mod tests {
-    use super::url;
+    use super::{hello, url, PiError, MAX_REPLY};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// A fake "display" that answers every request with `body`.
+    fn serve_once(body: Vec<u8>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut req = [0u8; 2048];
+                let _ = sock.read(&mut req);
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len());
+                let _ = sock.write_all(head.as_bytes());
+                let _ = sock.write_all(&body);
+            }
+        });
+        addr
+    }
+
+    #[test]
+    fn oversized_replies_are_refused() {
+        let mut big = b"{\"service\":\"wow-forever\",\"host\":\"".to_vec();
+        big.extend(std::iter::repeat(b'x').take(MAX_REPLY as usize + 10));
+        big.extend(b"\",\"paired\":false}");
+        match hello(&serve_once(big)) {
+            Err(PiError::Refused(m)) => assert!(m.contains("too large"), "{m}"),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn hello_reads_the_install_id_and_tolerates_old_plugins() {
+        let new = br#"{"service":"wow-forever","host":"ledpi","id":"0123456789abcdef","paired":true}"#.to_vec();
+        assert_eq!(hello(&serve_once(new)).unwrap().id.as_deref(), Some("0123456789abcdef"));
+        let old = br#"{"service":"wow-forever","host":"ledpi","paired":true}"#.to_vec();
+        assert!(hello(&serve_once(old)).unwrap().id.is_none());
+        let other = br#"{"service":"something-else","host":"x","paired":false}"#.to_vec();
+        assert!(hello(&serve_once(other)).is_err());
+    }
 
     #[test]
     fn url_adds_the_default_port_and_path() {
