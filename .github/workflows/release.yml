@@ -1,0 +1,29 @@
+# Builds LEDForeverSync-<version>-forever.zip on every v* tag and attaches it
+# to a GitHub Release (WowUp's "Install from URL" reads those). When the
+# CurseForge / Wago projects exist, add CF_API_KEY / WAGO_API_TOKEN repo
+# secrets and the ## X-Curse-Project-ID / ## X-Wago-ID lines to the .toc,
+# and the same run uploads there too.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      CF_API_KEY: ${{ secrets.CF_API_KEY }}
+      WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: BigWigsMods/packager@v2
+        with:
+          args: -n "{package-name}-{project-version}-forever"

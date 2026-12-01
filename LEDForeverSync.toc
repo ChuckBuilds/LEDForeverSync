@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: LED Forever Sync
+## Notes: Saves your characters' level, XP, rested XP, gold, mail, honor and more for the LEDMatrix "WoW: Forever Characters" plugin.
+## Author: ChuckBuilds
+## Version: @project-version@
+## SavedVariables: LEDForeverSyncDB
+## IconTexture: Interface\Icons\INV_Misc_Note_01
+## X-License: GPL-3.0
+## X-Website: https://github.com/ChuckBuilds/LEDForeverSync
+
+LEDForeverSync.lua

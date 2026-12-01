@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LEDForeverSync",
+  "version": "0.1.2",
+  "identifier": "com.chuckbuilds.ledforeversync",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "LEDForeverSync",
+        "width": 440,
+        "height": 620,
+        "resizable": false,
+        "visible": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self'; img-src 'self' data:; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Utility",
+    "shortDescription": "Sends your WoW: Forever characters to an LEDMatrix display",
+    "longDescription": "Watches the LEDForeverSync addon's saved data and sends it to the WoW: Forever plugin on your LEDMatrix display a few seconds after you log out or /reload. It only reads that addon's file (and TradeSkillMaster's), and only talks to the Pi you pair it with.",
+    "license": "GPL-3.0-or-later",
+    "publisher": "ChuckBuilds",
+    "homepage": "https://github.com/ChuckBuilds/LEDForeverSync",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

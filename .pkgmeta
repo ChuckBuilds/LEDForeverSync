@@ -1,0 +1,12 @@
+package-as: LEDForeverSync
+
+ignore:
+  - README.md
+  - CHANGELOG.md
+  - .github
+  - app
+  - .gitignore
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

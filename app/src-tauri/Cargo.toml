@@ -1,0 +1,37 @@
+[package]
+name = "ledforeversync"
+version = "0.1.2"
+description = "Sends your WoW: Forever characters to an LEDMatrix display"
+authors = ["ChuckBuilds"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/ChuckBuilds/LEDForeverSync"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "ledforeversync_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Plain HTTP on the home network only: no TLS stack needed.
+ureq = { version = "2", default-features = false, features = ["json"] }
+flate2 = "1"
+mdns-sd = "0.13"
+dirs = "6"
+gethostname = "0.5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

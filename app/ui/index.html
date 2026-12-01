@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LEDForeverSync</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <img src="logo.png" alt="" width="40" height="40">
+    <div>
+      <h1>LEDForeverSync</h1>
+      <p class="sub">Your WoW: Forever characters on your LED display</p>
+    </div>
+  </header>
+
+  <main id="setup" hidden>
+    <section class="step" id="step-wow">
+      <h2><span class="num">1</span> WoW: Forever folder</h2>
+      <p class="path" id="wow-path">Looking for World of Warcraft…</p>
+      <p class="hint warn" id="wow-hint" hidden></p>
+      <button class="secondary" id="wow-pick">Choose folder…</button>
+    </section>
+
+    <section class="step" id="step-display">
+      <h2><span class="num">2</span> Your LED display</h2>
+      <p class="hint">In the display's web page, open <b>WoW: Forever</b> settings and set
+        <b>Companion addon → Transport</b> to <b>LEDForeverSync app</b>. The panel then shows a code.</p>
+      <div id="displays" class="choices"></div>
+      <div class="row">
+        <input id="manual-host" placeholder="Or type its address, e.g. 192.168.1.40" autocomplete="off" spellcheck="false">
+        <button class="secondary" id="search">Search again</button>
+      </div>
+    </section>
+
+    <section class="step" id="step-code">
+      <h2><span class="num">3</span> Code from the panel</h2>
+      <div class="row">
+        <input id="code" inputmode="numeric" maxlength="7" placeholder="123 456" autocomplete="off">
+        <button id="pair">Connect</button>
+      </div>
+      <div class="row code-help">
+        <p class="hint" id="code-hint">The code appears on the panel as soon as you pick your display.</p>
+        <button class="secondary" id="show-code">Show code on the panel</button>
+      </div>
+      <p class="error" id="pair-error" hidden></p>
+    </section>
+  </main>
+
+  <main id="ready" hidden>
+    <section class="status-card">
+      <div class="status-line"><span class="dot" id="dot"></span><span id="status-text">Starting…</span></div>
+      <p class="when" id="status-when"></p>
+      <ul class="chars" id="chars"></ul>
+      <p class="hint" id="ready-hint" hidden>Install the <b>LEDForeverSync</b> addon (WowUp → Install from URL →
+        github.com/ChuckBuilds/LEDForeverSync), log in to a character, then log out or type <b>/reload</b>.</p>
+      <button id="sync-now">Sync now</button>
+    </section>
+
+    <section class="setting">
+      <div><h3>Display</h3><p id="display-name"></p></div>
+      <button class="secondary" id="unpair">Disconnect</button>
+    </section>
+    <section class="setting">
+      <div><h3>WoW: Forever folder</h3><p id="ready-wow" class="path"></p></div>
+      <button class="secondary" id="ready-wow-pick">Change…</button>
+    </section>
+    <section class="setting">
+      <div><h3>Start with my computer</h3><p>Keeps syncing without you opening anything.</p></div>
+      <label class="switch"><input type="checkbox" id="autostart"><span></span></label>
+    </section>
+    <p class="footnote">Closing this window keeps LEDForeverSync running in the tray.
+      It reads only the addon's saved data and talks only to your display.</p>
+  </main>
+
+  <p class="toast" id="toast" hidden></p>
+  <footer id="version"></footer>
+  <script src="app.js"></script>
+</body>
+</html>
